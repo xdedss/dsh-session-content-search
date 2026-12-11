@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Search this session",
+    "description": "Search the current conversation from the right sidebar. Filter by user or assistant, jump to a match, and optionally include reasoning and tool activity."
+  }
+}

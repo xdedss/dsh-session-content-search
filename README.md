@@ -1,0 +1,68 @@
+# DSH session search
+
+[简体中文](#简体中文)
+
+Search the current DeepSeek Harness conversation from the right sidebar. Results update as you type and show a highlighted excerpt, the record time, the author role, and the content type.
+
+## Install
+
+This bundle targets DeepSeek Harness Desktop `0.2.2-rc.5`. It runs directly from the source directory.
+
+1. Download or clone this repository.
+2. In DSH, open **Plugins → Add plugin** and select the local directory that contains [package.json](package.json).
+3. Install and enable the bundle.
+4. Open a session and select **Search this session** from the right-sidebar tool page. Use **+** in the sidebar tab strip to open the tool page when another tab is active.
+
+## Search
+
+- The search field receives focus when the tab opens. Enter a word or phrase to search the current session as older history loads.
+- **All** is selected by default. Choose **User** or **Assistant** to narrow the results by the displayed role.
+- The initial scope is user input and assistant message text. **Include reasoning** adds assistant reasoning. **Include tools** adds assistant tool calls and results labeled **Tool**. To find those tool results, use **All** with **Include tools** enabled.
+- Select a result to open the matching message, reasoning block, or tool card in Chat. A keyword visible in Chat is highlighted briefly. If Chat abbreviates or reformats the text, the jump lands on the corresponding record.
+- The interface follows the English or Simplified Chinese language setting in DSH.
+
+## Development
+
+[client.js](client.js) registers the sidebar tab, reads the selected session via DSH's history API, and matches text in the client. [cordis.patch.yml](cordis.patch.yml) registers the bundle. Plugin inventory labels live in [the English locale](locale/en.json) and [the Chinese locale](locale/zh.json).
+
+Use Node.js to check the bundle syntax.
+
+```sh
+node --check client.js
+node --check index.js
+```
+
+For a manual check, open a conversation in which both the user and assistant use the same keyword. Search for it, switch between the three role filters, and open a result from older history.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+
+## 简体中文
+
+「搜索当前会话」是 DeepSeek Harness 的右侧栏插件。边输入边搜索，结果逐条显示命中片段、高亮关键词、记录时间、角色和内容类型。
+
+### 安装
+
+插件面向 DeepSeek Harness Desktop `0.2.2-rc.5`，可以直接从源码目录运行。
+
+1. 下载或克隆此仓库。
+2. 在 DSH 中打开 **插件 → 添加插件**，选择包含 [package.json](package.json) 的本地目录。
+3. 安装并启用插件。
+4. 打开一个会话，在右侧栏工具页选择 **搜索当前会话**。如果右侧栏正在显示其他标签，点标签栏里的 **＋** 打开工具页。
+
+### 使用
+
+- 打开搜索标签后，输入框自动聚焦。输入词或短语即可搜索当前会话，更早的记录会分页加入结果。
+- 角色默认选中 **全部**。切换到 **用户** 或 **助手** 即可只查看该角色的命中。
+- 搜索默认覆盖用户输入和助手正文。**包含思考** 会加入助手的思考文本。**包含工具记录** 会加入助手发起的工具调用和标为 **工具** 的结果。查找工具结果时，选择 **全部** 并开启 **包含工具记录**。
+- 点击命中项可跳到 Chat 中的对应消息、思考块或工具卡片。关键词在界面上可见时会短暂高亮。遇到摘要或格式化内容时，跳到对应记录。
+- 界面跟随 DSH 的中英文语言设置。
+
+### 开发
+
+[client.js](client.js) 接入右侧栏，使用 DSH 的会话历史接口读取当前会话，在客户端完成文本匹配。[cordis.patch.yml](cordis.patch.yml) 注册插件。插件列表文案位于[英文资源](locale/en.json)和[中文资源](locale/zh.json)中。使用 Node.js 运行上面的语法检查。界面验收时，可以选一个用户和助手都使用过相同关键词的会话，依次切换三个角色选项，再点击一条较早的结果。
+
+### 许可证
+
+采用 [MIT 许可证](LICENSE)。
