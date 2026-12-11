@@ -324,7 +324,18 @@ window.__ModuleLoader__.load({
           if (!gesture.repeat) search.querySelector('input[type="search"]')?.focus({ preventScroll: true })
           return
         }
-        if (target.closest('[data-sidebar-right-session]')) return
+        if (target.closest('[data-sidebar-right-session]')) {
+          const page = sidebar.focusedTarget(target)
+          const isSearchTab = page?.sessionId === sessionId && sidebar.openTabs.getSnapshot()
+            .some(tab => tab.sessionId === sessionId && tab.tabId === page.tabId && tab.kind === kind)
+          if (!isSearchTab) return
+          input.consume()
+          if (gesture.repeat) return
+          const field = target.closest('[data-dockkit-float]')?.querySelector('[data-dsh-scs-session] input[type="search"]')
+          if (field) field.focus({ preventScroll: true })
+          else sidebar.openTabFromTarget(kind, page)
+          return
+        }
 
         const conversation = target.closest('[data-conversation-content][data-conversation-session]')
           ?? target.closest('header[data-window-drag]')?.closest('[data-phase]')

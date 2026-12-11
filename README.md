@@ -15,7 +15,7 @@ This bundle targets DeepSeek Harness Desktop `0.2.2-rc.5`. It runs directly from
 
 ## Search
 
-- In a DSH Desktop conversation, press **Ctrl+F** on Windows or Linux, or **⌘F** on macOS, to open the sidebar search and focus its input. Press it again in the search panel to return focus to the field.
+- In a DSH Desktop conversation, press **Ctrl+F** on Windows or Linux, or **⌘F** on macOS, to open the sidebar search and focus its input. Press it again in the search panel to return focus to the field. On Windows and macOS, an application shortcut assigned to the same keys in DSH Settings takes precedence.
 - Enter a word or phrase to search the current session as older history loads.
 - **All** is selected by default. Choose **User** or **Assistant** to narrow the results by the displayed role.
 - The initial scope is user input and assistant message text. **Include reasoning** adds assistant reasoning. **Include tools** adds assistant tool calls and results labeled **Tool**. To find those tool results, use **All** with **Include tools** enabled.
@@ -54,7 +54,7 @@ Licensed under the [MIT License](LICENSE).
 
 ### 使用
 
-- 在 DSH 桌面端会话中，Windows 和 Linux 上按 **Ctrl+F**，macOS 上按 **⌘F**，即可打开侧栏搜索并聚焦输入框。在搜索面板内再按一次会回到输入框。
+- 在 DSH 桌面端会话中，Windows 和 Linux 上按 **Ctrl+F**，macOS 上按 **⌘F**，即可打开侧栏搜索并聚焦输入框。在搜索面板内再按一次会回到输入框。Windows 和 macOS 上，如果在 DSH 设置中将同一键位分配给了其他应用快捷键，已有的绑定优先生效。
 - 输入词或短语即可搜索当前会话，更早的记录会分页加入结果。
 - 角色默认选中 **全部**。切换到 **用户** 或 **助手** 即可只查看该角色的命中。
 - 搜索默认覆盖用户输入和助手正文。**包含思考** 会加入助手的思考文本。**包含工具记录** 会加入助手发起的工具调用和标为 **工具** 的结果。查找工具结果时，选择 **全部** 并开启 **包含工具记录**。
