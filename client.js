@@ -306,14 +306,31 @@ window.__ModuleLoader__.load({
 
     function installFindShortcut(shortcuts, sidebar) {
       const useCommand = shortcuts.platform === 'macos'
-      return shortcuts.observeFixedInput(input => {
+      const web = shortcuts.runtime === 'web'
+      let lastPointerTarget
+      const rememberPointer = event => {
+        lastPointerTarget = event.composedPath().find(node => node instanceof Element)
+      }
+      const forgetPointer = event => {
+        if (event.target !== document.body && event.target !== document.documentElement) lastPointerTarget = undefined
+      }
+      if (web) {
+        document.addEventListener('pointerdown', rememberPointer, true)
+        document.addEventListener('focusin', forgetPointer, true)
+      }
+      const stopObserving = shortcuts.observeFixedInput(input => {
         if (input.type !== 'keydown') return
-        const { gesture, context: { target, modal, region } } = input
+        const { gesture, context } = input
         const primaryOnly = useCommand ? gesture.meta && !gesture.control : gesture.control && !gesture.meta
         if (gesture.code !== 'KeyF' || !primaryOnly
           || gesture.alt || gesture.shift || gesture.composing || gesture.defaultPrevented
-          || modal !== null || region === 'terminal' || !target
-          || target.closest('[hidden], [inert], [role="menu"], iframe, webview')) return
+          || context.modal !== null || context.region === 'terminal' || !context.target) return
+
+        const focused = context.target
+        const documentTarget = focused === focused.ownerDocument.body || focused === focused.ownerDocument.documentElement
+        // On Web, a click on chat text can leave DOM focus on the document itself.
+        const target = web && documentTarget ? lastPointerTarget : focused
+        if (!target?.isConnected || target.closest('[hidden], [inert], [role="menu"], iframe, webview, .xterm')) return
 
         const sessionId = sidebar.mounted.getSnapshot()
         if (sessionId === undefined) return
@@ -339,13 +356,19 @@ window.__ModuleLoader__.load({
         const conversation = target.closest('[data-conversation-content][data-conversation-session]')
           ?? target.closest('header[data-window-drag]')?.closest('[data-phase]')
             ?.querySelector('[data-conversation-content][data-conversation-session]')
-        const pageHasFocus = target === target.ownerDocument.body || target === target.ownerDocument.documentElement
-        if (!pageHasFocus && conversation?.dataset.conversationSession !== sessionId) return
+        if ((web || !documentTarget) && conversation?.dataset.conversationSession !== sessionId) return
         const page = sidebar.commandTarget(target)
         if (page?.sessionId !== sessionId) return
         input.consume()
         if (!gesture.repeat) sidebar.openTabFromTarget(kind, page)
       })
+      return () => {
+        stopObserving()
+        if (web) {
+          document.removeEventListener('pointerdown', rememberPointer, true)
+          document.removeEventListener('focusin', forgetPointer, true)
+        }
+      }
     }
 
     function SearchIcon({ size = 16, className } = {}) {
