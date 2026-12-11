@@ -304,6 +304,40 @@ window.__ModuleLoader__.load({
       return scrollToMatch(target, scrollport, hit, signal)
     }
 
+    function installFindShortcut(shortcuts, sidebar) {
+      if (shortcuts.runtime !== 'desktop') return
+      const useCommand = shortcuts.platform === 'macos'
+      return shortcuts.observeFixedInput(input => {
+        if (input.type !== 'keydown') return
+        const { gesture, context: { target, modal, region } } = input
+        const primaryOnly = useCommand ? gesture.meta && !gesture.control : gesture.control && !gesture.meta
+        if (gesture.code !== 'KeyF' || !primaryOnly
+          || gesture.alt || gesture.shift || gesture.composing || gesture.defaultPrevented
+          || modal !== null || region === 'terminal' || !target
+          || target.closest('[hidden], [inert], [role="menu"], iframe, webview')) return
+
+        const sessionId = sidebar.mounted.getSnapshot()
+        if (sessionId === undefined) return
+        const search = target.closest('[data-dsh-scs-session]')
+        if (search?.dataset.dshScsSession === sessionId) {
+          input.consume()
+          if (!gesture.repeat) search.querySelector('input[type="search"]')?.focus({ preventScroll: true })
+          return
+        }
+        if (target.closest('[data-sidebar-right-session]')) return
+
+        const conversation = target.closest('[data-conversation-content][data-conversation-session]')
+          ?? target.closest('header[data-window-drag]')?.closest('[data-phase]')
+            ?.querySelector('[data-conversation-content][data-conversation-session]')
+        const pageHasFocus = target === target.ownerDocument.body || target === target.ownerDocument.documentElement
+        if (!pageHasFocus && conversation?.dataset.conversationSession !== sessionId) return
+        const page = sidebar.commandTarget(target)
+        if (page?.sessionId !== sessionId) return
+        input.consume()
+        if (!gesture.repeat) sidebar.openTabFromTarget(kind, page)
+      })
+    }
+
     function SearchIcon({ size = 16, className } = {}) {
       return h('svg', { viewBox: '0 0 24 24', width: size, height: size, className, 'aria-hidden': true,
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' },
@@ -431,7 +465,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        return h('section', { className: 'dsh-scs', 'aria-label': t('title') },
+        return h('section', { className: 'dsh-scs', 'data-dsh-scs-session': sessionId, 'aria-label': t('title') },
           h('style', null, styles),
           h('div', { className: 'dsh-scs-controls' },
             h('div', { className: 'dsh-scs-input' }, h(SearchIcon),
@@ -547,6 +581,9 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id, kind, title, keepMounted: true, guide: [{ id: 'search', order: 30, title, icon: SearchIcon }],
         }), `${id}: tab type`)
+        ctx.inject(['shortcuts'], scope => {
+          scope.effect(() => installFindShortcut(scope.shortcuts, scope.sidebarRight), `${id}: desktop find shortcut`)
+        })
         for (const [name, body] of [
           ['sidebar.right.pane.tab', createPanel(ctx)],
           ['sidebar.right.pane.tab.title', ({ t }) => t('title')],
