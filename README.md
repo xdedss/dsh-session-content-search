@@ -6,7 +6,7 @@ Search the current DeepSeek Harness conversation from the right sidebar. Results
 
 ## Install
 
-This bundle targets DeepSeek Harness Desktop `0.2.2-rc.5`. It runs directly from the source directory.
+This bundle targets DeepSeek Harness `0.2.2-rc.5` on Desktop and Web. It runs directly from the source directory.
 
 1. Download or clone this repository.
 2. In DSH, open **Plugins → Add plugin** and select the local directory that contains [package.json](package.json).
@@ -15,7 +15,8 @@ This bundle targets DeepSeek Harness Desktop `0.2.2-rc.5`. It runs directly from
 
 ## Search
 
-- In a DSH Desktop conversation, press **Ctrl+F** on Windows or Linux, or **⌘F** on macOS, to open the sidebar search and focus its input. Press it again in the search panel to return focus to the field. On Windows and macOS, an application shortcut assigned to the same keys in DSH Settings takes precedence.
+- With a DSH conversation in focus, press **Ctrl+F** on Windows or Linux, or **⌘F** on macOS, to open the sidebar search and focus its input. Press it again in the search panel to return focus to the field.
+- In Web, the shortcut takes the place of browser Find when the browser lets the focused conversation handle the keypress. On Windows and macOS Desktop, a DSH application shortcut assigned to the same keys in Settings takes precedence.
 - Enter a word or phrase to search the current session as older history loads.
 - **All** is selected by default. Choose **User** or **Assistant** to narrow the results by the displayed role.
 - The initial scope is user input and assistant message text. **Include reasoning** adds assistant reasoning. **Include tools** adds assistant tool calls and results labeled **Tool**. To find those tool results, use **All** with **Include tools** enabled.
@@ -45,7 +46,7 @@ Licensed under the [MIT License](LICENSE).
 
 ### 安装
 
-插件面向 DeepSeek Harness Desktop `0.2.2-rc.5`，可以直接从源码目录运行。
+插件面向 DeepSeek Harness `0.2.2-rc.5` 的桌面端和 Web 端，可以直接从源码目录运行。
 
 1. 下载或克隆此仓库。
 2. 在 DSH 中打开 **插件 → 添加插件**，选择包含 [package.json](package.json) 的本地目录。
@@ -54,7 +55,8 @@ Licensed under the [MIT License](LICENSE).
 
 ### 使用
 
-- 在 DSH 桌面端会话中，Windows 和 Linux 上按 **Ctrl+F**，macOS 上按 **⌘F**，即可打开侧栏搜索并聚焦输入框。在搜索面板内再按一次会回到输入框。Windows 和 macOS 上，如果在 DSH 设置中将同一键位分配给了其他应用快捷键，已有的绑定优先生效。
+- 焦点在 DSH 会话内时，Windows 和 Linux 上按 **Ctrl+F**，macOS 上按 **⌘F**，即可打开侧栏搜索并聚焦输入框。在搜索面板内再按一次会回到输入框。
+- Web 端收到浏览器允许页面接管的按键时，会打开会话搜索，取代浏览器的本页查找。在 Windows 和 macOS 桌面端，DSH 设置中已有的同键绑定优先生效。
 - 输入词或短语即可搜索当前会话，更早的记录会分页加入结果。
 - 角色默认选中 **全部**。切换到 **用户** 或 **助手** 即可只查看该角色的命中。
 - 搜索默认覆盖用户输入和助手正文。**包含思考** 会加入助手的思考文本。**包含工具记录** 会加入助手发起的工具调用和标为 **工具** 的结果。查找工具结果时，选择 **全部** 并开启 **包含工具记录**。

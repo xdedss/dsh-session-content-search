@@ -305,7 +305,6 @@ window.__ModuleLoader__.load({
     }
 
     function installFindShortcut(shortcuts, sidebar) {
-      if (shortcuts.runtime !== 'desktop') return
       const useCommand = shortcuts.platform === 'macos'
       return shortcuts.observeFixedInput(input => {
         if (input.type !== 'keydown') return
@@ -593,7 +592,7 @@ window.__ModuleLoader__.load({
           id, kind, title, keepMounted: true, guide: [{ id: 'search', order: 30, title, icon: SearchIcon }],
         }), `${id}: tab type`)
         ctx.inject(['shortcuts'], scope => {
-          scope.effect(() => installFindShortcut(scope.shortcuts, scope.sidebarRight), `${id}: desktop find shortcut`)
+          scope.effect(() => installFindShortcut(scope.shortcuts, scope.sidebarRight), `${id}: session find shortcut`)
         })
         for (const [name, body] of [
           ['sidebar.right.pane.tab', createPanel(ctx)],
