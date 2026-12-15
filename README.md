@@ -6,9 +6,9 @@ Search the current DeepSeek Harness conversation from the right sidebar. Results
 
 ## Install
 
-Compatible with DeepSeek Harness `0.2.2-rc.5` and `0.3.0-rc.1` on Desktop and Web. The bundle runs directly from the source directory.
+Compatible with DeepSeek Harness `0.2.2-rc.5`, `0.3.0-rc.1`, and `0.3.0-rc.2` on Desktop and Web. The bundle runs directly from the source directory.
 
-The session search workflow was tested on `0.3.0-rc.1`, including the keyboard shortcut and jumping to a result.
+The session search workflow was tested on `0.3.0-rc.1`, including the keyboard shortcut and jumping to a result. The plugin was also tested successfully on `0.3.0-rc.2`.
 
 1. Download or clone this repository.
 2. In DSH, open **Plugins → Add plugin** and select the local directory that contains [package.json](package.json).
@@ -49,9 +49,9 @@ Licensed under the [MIT License](LICENSE).
 
 ### 安装
 
-插件兼容 DeepSeek Harness `0.2.2-rc.5` 和 `0.3.0-rc.1` 的桌面端及 Web 端，可以直接从源码目录运行。
+插件兼容 DeepSeek Harness `0.2.2-rc.5`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 的桌面端及 Web 端，可以直接从源码目录运行。
 
-已在 `0.3.0-rc.1` 上实测会话搜索流程，包括快捷键和结果跳转。
+已在 `0.3.0-rc.1` 上实测会话搜索流程，包括快捷键和结果跳转。插件也已在 `0.3.0-rc.2` 上通过实测。
 
 1. 下载或克隆此仓库。
 2. 在 DSH 中打开 **插件 → 添加插件**，选择包含 [package.json](package.json) 的本地目录。
