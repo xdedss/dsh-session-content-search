@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-session-content-search",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Search the active DeepSeek Harness conversation from the right sidebar.",
   "author": "deepseek <deepseek@users.noreply.github.com>",
   "license": "MIT",

@@ -52,16 +52,16 @@ window.__ModuleLoader__.load({
       return Array.from(records).reverse().flatMap(({ event }) => rowsFor(event))
     }
 
-    function snippet(text, at, length) {
-      let start = Math.max(0, at - 56)
-      let end = Math.min(text.length, at + length + 84)
-      if (/[\uDC00-\uDFFF]/.test(text.charAt(start))) start--
+    function snippet(text, at, length, preview = false) {
+      let start = Math.max(0, at - (preview ? 1200 : 56))
+      let end = Math.min(text.length, at + length + (preview ? 1200 : 84))
+      if (start > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(start))) start--
       if (/[\uDC00-\uDFFF]/.test(text.charAt(end))) end++
-      const compact = value => value.replace(/\s+/gu, ' ')
+      const format = value => preview ? value : value.replace(/\s+/gu, ' ')
       return {
-        before: (start > 0 ? '…' : '') + compact(text.slice(start, at)),
-        match: compact(text.slice(at, at + length)),
-        after: compact(text.slice(at + length, end)) + (end < text.length ? '…' : ''),
+        before: (start > 0 ? '…' : '') + format(text.slice(start, at)),
+        match: format(text.slice(at, at + length)),
+        after: format(text.slice(at + length, end)) + (end < text.length ? '…' : ''),
       }
     }
 
@@ -71,8 +71,10 @@ window.__ModuleLoader__.load({
       const hits = []
       if (!query) return { hits, more: false }
       const literal = new RegExp(escapePattern(query), 'giu')
-      for (const batch of batches) {
-        for (const entry of batch) {
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        const batch = batches[batchIndex]
+        for (let rowIndex = 0; rowIndex < batch.length; rowIndex++) {
+          const entry = batch[rowIndex]
           if (roleFilter !== 'all' && entry.role !== roleFilter) continue
           if (entry.type === 'reasoning' && !reasoning) continue
           if ((entry.type === 'toolCall' || entry.type === 'toolResult') && !tools) continue
@@ -82,12 +84,41 @@ window.__ModuleLoader__.load({
             const { role, type, time, seq, nodeId, reasoningIndex, id: entryId } = entry
             hits.push({
               id: `${entryId}:${match.index}`, role, type, time, seq, nodeId, reasoningIndex, offset: match.index,
+              batchIndex, rowIndex, matchLength: match[0].length,
               ...snippet(entry.text, match.index, match[0].length),
             })
           }
         }
       }
       return { hits, more: false }
+    }
+
+    function adjacentMessage(batches, hit, direction) {
+      let remaining = pageSize
+      for (let i = hit.batchIndex; i >= 0 && i < batches.length; i += direction) {
+        const batch = batches[i]
+        const edge = direction > 0 ? 0 : batch.length - 1
+        const start = i === hit.batchIndex ? hit.rowIndex + direction : edge
+        for (let j = start; j >= 0 && j < batch.length; j += direction) {
+          const row = batch[j]
+          if (row.seq !== hit.seq && row.type === 'text' && /\S/u.test(row.text)) {
+            let end = Math.min(row.text.length, 320)
+            if (/[\uDC00-\uDFFF]/u.test(row.text.charAt(end))) end++
+            return { ...row, text: row.text.slice(0, end) + (end < row.text.length ? '…' : '') }
+          }
+          if (--remaining === 0) return
+        }
+      }
+    }
+
+    function previewFor(batches, hit) {
+      const row = batches[hit.batchIndex][hit.rowIndex]
+      return {
+        id: hit.id,
+        match: snippet(row.text, hit.offset, hit.matchLength, true),
+        earlier: adjacentMessage(batches, hit, 1),
+        later: adjacentMessage(batches, hit, -1),
+      }
     }
 
     async function readOlder(remote, request, snapshot, signal, update) {
@@ -156,22 +187,63 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function waitForChatHistory(session, signal) {
+    function observeHistoryStart(source) {
+      let previous
+      let firstSeq
+      const firstEventSeq = entries => entries.find(entry => entry.type === 'event')?.event.seq
+      return {
+        subscribe: listener => source?.subscribe(listener) ?? (() => {}),
+        getSnapshot() {
+          const snapshot = source?.getSnapshot()
+          if (snapshot === previous) return firstSeq
+          const sequential = previous && snapshot.revision === previous.revision + 1
+          previous = snapshot
+          const { change } = snapshot
+          // Appends and stream updates normally leave the boundary in place. Reuse
+          // the delta so rendering the results never materializes the full window on each append.
+          if (!sequential) firstSeq = firstEventSeq(snapshot.entries)
+          else if (change.kind === 'replace') firstSeq = firstEventSeq(change.entries)
+          else if (change.kind === 'prepend') firstSeq = firstEventSeq(change.entries) ?? firstSeq
+          else if (change.kind === 'append' && firstSeq === undefined) firstSeq = firstEventSeq(change.entries)
+          else if (change.kind === 'settle-assistant' && change.entry) {
+            const seq = change.entry.event.seq
+            firstSeq = firstSeq === undefined ? seq : Math.min(firstSeq, seq)
+          }
+          return firstSeq
+        },
+      }
+    }
+
+    function hasLoadedHit(binding, seq) {
+      const { entries } = binding.eventSource.getSnapshot()
+      return entries.length > 0 && entries[0].event.seq <= seq
+        && entries.some(entry => entry.type === 'event' && entry.event.seq === seq)
+    }
+
+    function waitForHistoryReady(session, signal) {
       const ready = () => {
         const { openState, loadingOlder } = session.getSnapshot()
-        return openState !== 'cold' && openState !== 'loading' && !loadingOlder
+        return openState === 'error' || (openState === 'open' && !loadingOlder)
       }
       if (ready() || signal.aborted) return Promise.resolve()
       return new Promise(resolve => {
-        const unsubscribe = session.subscribe(() => { if (ready()) done() })
-        function done() {
+        const unsubscribe = session.subscribe(() => { if (ready()) finish() })
+        function finish() {
           unsubscribe()
-          signal.removeEventListener('abort', done)
+          signal.removeEventListener('abort', finish)
           resolve()
         }
-        signal.addEventListener('abort', done, { once: true })
-        if (ready() || signal.aborted) done()
+        signal.addEventListener('abort', finish, { once: true })
+        if (ready() || signal.aborted) finish()
       })
+    }
+
+    async function loadHitHistory(binding, seq, signal) {
+      const { session } = binding
+      await waitForHistoryReady(session, signal)
+      if (signal.aborted || session.getSnapshot().openState !== 'open') return false
+      if (!hasLoadedHit(binding, seq)) await session.loadThrough(seq)
+      return !signal.aborted && hasLoadedHit(binding, seq)
     }
 
     function matchesChatNode(node, hit) {
@@ -269,27 +341,37 @@ window.__ModuleLoader__.load({
       return 'match'
     }
 
-    async function jumpToHit(ctx, sessionId, hit, signal) {
+    async function jumpToHit(ctx, sessionId, hit, signal, force) {
+      const binding = ctx.sessions.binding(sessionId)
+      if (!binding || signal.aborted) return false
+      const loaded = hasLoadedHit(binding, hit.seq)
+      if (!loaded && !force) return false
+
       const selector = `[data-conversation-content][data-conversation-session="${CSS.escape(sessionId)}"]`
       const conversation = Array.from(document.querySelectorAll(selector))
         .find(element => !element.closest('[data-sidebar-right-session]'))
       const scrollport = conversation?.querySelector('[data-conversation-scroll]')
-      const binding = ctx.sessions.binding(sessionId)
-      if (!scrollport || !binding || signal.aborted) return false
+      if (!scrollport) return false
 
       // Chat owns the first conversation tab. Use the existing tab action if another view is selected.
       const findFlow = () => scrollport.querySelector('[data-chat-flow]')
       if (!findFlow()) {
         conversation.closest('[data-phase]')?.querySelector('[data-conversation-tabs] [role="tab"]')?.click()
       }
+      if (!loaded && !await loadHitHistory(binding, hit.seq, signal)) return false
+      if (signal.aborted || ctx.sessions.binding(sessionId) !== binding) return false
       const chat = ctx.uiConversation.binding(binding).target('chat')
-      await waitForChatHistory(binding.session, signal)
-      if (signal.aborted) return false
-      await binding.session.loadThrough(hit.seq)
+      let inspected
+      let node
       const target = await waitFor(() => {
         const flow = findFlow()
-        const node = chat.getSnapshot()?.nodes.values().find(node => matchesChatNode(node, hit))
-        return flow && node && findChatTarget(flow, node, hit)
+        if (!flow) return
+        const snapshot = chat.getSnapshot()
+        if (snapshot !== inspected) {
+          inspected = snapshot
+          node = snapshot?.nodes.values().find(node => matchesChatNode(node, hit))
+        }
+        return node && findChatTarget(flow, node, hit)
       }, signal)
       if (!target || signal.aborted) return false
 
@@ -392,15 +474,69 @@ window.__ModuleLoader__.load({
           h('span', null, t(`role.${role}`)))))
     }
 
-    function Hit({ hit, dateFormat, t, onJump }) {
-      const date = new Date(hit.time)
+    function HitMeta({ row, dateFormat, t }) {
+      const date = new Date(row.time)
+      return h('span', { className: 'dsh-scs-meta' },
+        h('span', { className: 'dsh-scs-role' }, t(`role.${row.role}`)),
+        h('span', null, t(`type.${row.type}`)),
+        h('time', { dateTime: date.toISOString() }, dateFormat.format(date)))
+    }
+
+    function HitPreview({ id, hit, preview, dateFormat, t, unloaded, onClose, onForce }) {
+      const closeRef = React.useRef(null)
+      const matchRef = React.useRef(null)
+      const forceLoading = preview.forceStatus === 'forceLoading'
+      const showWarning = unloaded || forceLoading
+      const warningId = `${id}-force-warning`
+      useEffect(() => {
+        closeRef.current?.focus({ preventScroll: true })
+        matchRef.current?.scrollIntoView({ block: 'center', inline: 'nearest', container: 'nearest' })
+      }, [])
+      const context = row => row && h('div', { className: 'dsh-scs-preview-context' },
+        h(HitMeta, { row, dateFormat, t }), h('p', { dir: 'auto' }, row.text))
+      const { before, match, after } = preview.match
+      return h('section', { id, className: 'dsh-scs-preview', 'aria-label': t('previewTitle'), onKeyDown: event => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      } },
+        h('div', { className: 'dsh-scs-preview-header' },
+          h('div', { className: 'dsh-scs-preview-heading' },
+            h('strong', null, t('previewTitle')),
+            h('button', { ref: closeRef, className: 'dsh-scs-button', type: 'button', onClick: onClose }, t('closePreview'))),
+          onForce && h('div', { className: 'dsh-scs-preview-force' },
+            h('div', { className: 'dsh-scs-force-action' },
+              h('button', { className: 'dsh-scs-button', type: 'button', 'aria-describedby': showWarning ? warningId : undefined,
+                'aria-disabled': forceLoading || undefined, onClick: () => { if (!forceLoading) onForce() } },
+                t(showWarning ? 'forceJump' : 'openOriginal')),
+              showWarning && h('p', { id: warningId }, t('forceWarning'))),
+            h('div', { className: 'dsh-scs-force-status', role: 'status' }, preview.forceStatus && t(preview.forceStatus)))),
+        context(preview.earlier),
+        h('div', { className: 'dsh-scs-preview-match' },
+          h(HitMeta, { row: hit, dateFormat, t }),
+          h('p', { dir: 'auto' }, before, h('mark', { ref: matchRef }, match), after)),
+        context(preview.later))
+    }
+
+    function Hit({ hit, dateFormat, t, preview, unloaded, showBoundary, boundaryId, onSelect, onClose }) {
+      const buttonRef = React.useRef(null)
+      const previewId = React.useId()
+      function closePreview() {
+        onClose()
+        buttonRef.current?.focus()
+      }
       return h('li', { className: 'dsh-scs-hit' },
-        h('button', { className: 'dsh-scs-hit-button', type: 'button', onClick: () => onJump(hit), title: t('jumpToHit') },
-          h('span', { className: 'dsh-scs-meta' },
-            h('span', { className: 'dsh-scs-role' }, t(`role.${hit.role}`)),
-            h('span', null, t(`type.${hit.type}`)),
-            h('time', { dateTime: date.toISOString() }, dateFormat.format(date))),
-          h('span', { className: 'dsh-scs-snippet' }, hit.before, h('mark', null, hit.match), hit.after)))
+        showBoundary && h('div', { id: boundaryId, className: 'dsh-scs-history-boundary' }, t('unloadedBoundary')),
+        h('button', { ref: buttonRef, className: 'dsh-scs-hit-button', type: 'button',
+          'aria-describedby': unloaded ? boundaryId : undefined,
+          'aria-expanded': preview ? true : undefined, 'aria-controls': preview ? previewId : undefined,
+          onClick: preview ? closePreview : () => onSelect(hit) },
+          h(HitMeta, { row: hit, dateFormat, t }),
+          h('span', { className: 'dsh-scs-snippet' }, hit.before, h('mark', null, hit.match), hit.after)),
+        preview && h(HitPreview, { id: previewId, hit, preview, dateFormat, t, unloaded, onClose: closePreview,
+          onForce: preview.canForce
+            ? () => onSelect(hit, true, () => buttonRef.current?.focus({ preventScroll: true })) : undefined }))
     }
 
     function createPanel(ctx) {
@@ -420,7 +556,12 @@ window.__ModuleLoader__.load({
         const resultsRef = React.useRef(null)
         const nextFocus = React.useRef(null)
         const activeJump = React.useRef(null)
+        const boundaryId = React.useId()
         const [jumpStatus, setJumpStatus] = useState(null)
+        const [preview, setPreview] = useState(null)
+        const eventSource = tab.visible && started ? ctx.sessions.binding(sessionId)?.eventSource : undefined
+        const historyStart = useMemo(() => observeHistoryStart(eventSource), [eventSource])
+        const firstLoadedSeq = React.useSyncExternalStore(historyStart.subscribe, historyStart.getSnapshot)
         const query = useDeferredValue(input.trim())
         const locale = ctx.locale.getSnapshot().active === 'zh' ? 'zh-CN' : 'en'
         const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, {
@@ -446,6 +587,7 @@ window.__ModuleLoader__.load({
         useEffect(() => {
           if (tab.visible) return () => activeJump.current?.abort()
           setJumpStatus(null)
+          setPreview(null)
         }, [tab.visible])
 
         useEffect(() => {
@@ -456,6 +598,16 @@ window.__ModuleLoader__.load({
 
         const { hits, more } = useMemo(() => findHits(corpus.batches, query, { roleFilter, reasoning, tools }, limit),
           [corpus.batches, query, roleFilter, reasoning, tools, limit])
+        const firstUnloaded = hits.findIndex(hit => firstLoadedSeq === undefined || hit.seq < firstLoadedSeq)
+        const previewDropped = preview !== null && !hits.some(hit => hit.id === preview.id)
+        React.useLayoutEffect(() => {
+          if (!previewDropped) return
+          activeJump.current?.abort()
+          activeJump.current = null
+          setPreview(null)
+          const input = inputRef.current
+          if (input && input.ownerDocument.activeElement === input.ownerDocument.body) input.focus({ preventScroll: true })
+        }, [previewDropped])
         const hasQuery = input.trim().length > 0
         const phase = corpus.phase
         let status = 'emptyQuery'
@@ -474,25 +626,43 @@ window.__ModuleLoader__.load({
           activeJump.current = null
           setLimit(resultBatch)
           setJumpStatus(null)
+          setPreview(null)
           if (scroll.current) scroll.current.scrollTop = 0
         }
 
-        async function onJump(hit) {
+        function closePreview() {
+          activeJump.current?.abort()
+          activeJump.current = null
+          setPreview(null)
+        }
+
+        async function onSelect(hit, force = false, onLanded) {
           activeJump.current?.abort()
           const controller = new AbortController()
           activeJump.current = controller
           const signal = AbortSignal.any([controller.signal, tab.signal])
-          setJumpStatus('jumpLoading')
+          setPreview(current => force ? { ...current, forceStatus: 'forceLoading' } : null)
+          setJumpStatus(force ? null : 'jumpLoading')
           let landed = false
           try {
-            landed = await jumpToHit(ctx, sessionId, hit, signal)
+            landed = await jumpToHit(ctx, sessionId, hit, signal, force)
           } catch {
-            // The localized status covers both history and view navigation failures.
+            // If the Chat view cannot land, the sidebar can still show the match.
           }
           if (signal.aborted || activeJump.current !== controller) return
           activeJump.current = null
-          setJumpStatus(landed === 'match' ? null : landed === 'record' ? 'jumpRecord' : 'jumpError')
-          if (landed && sidebar.fullscreen && !panel.isFloating
+          setJumpStatus(landed === 'record' ? 'jumpRecord' : null)
+          if (!landed) {
+            setPreview(current => force ? { ...current, forceStatus: 'forceError' } : {
+              ...previewFor(corpus.batches, hit), canForce: firstLoadedSeq === undefined || hit.seq < firstLoadedSeq,
+            })
+            return
+          }
+          if (force) {
+            onLanded?.()
+            setPreview(null)
+          }
+          if (sidebar.fullscreen && !panel.isFloating
             && ctx.sidebarRight.mounted.getSnapshot() === sessionId && ctx.sidebarRight.isExpanded()) {
             ctx.sidebarRight.toggleExpanded()
           }
@@ -520,13 +690,16 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-scs-feedback', role: 'status' }, jumpStatus ? t(jumpStatus) : t(status, { count })),
             phase === 'error' && hasQuery ? h('button', {
               className: 'dsh-scs-button', type: 'button', onClick: () => {
+                resetResults()
                 inputRef.current?.focus({ preventScroll: true })
                 setRetry(value => value + 1)
               },
             }, t('retry')) : null,
             hasQuery && hits.length > 0
               ? h('ol', { className: 'dsh-scs-results', ref: resultsRef, 'aria-label': t('results') },
-                hits.map(hit => h(Hit, { key: hit.id, hit, dateFormat, t, onJump }))) : null,
+                hits.map((hit, index) => h(Hit, { key: hit.id, hit, dateFormat, t, onSelect, boundaryId,
+                  unloaded: firstUnloaded >= 0 && index >= firstUnloaded, showBoundary: index === firstUnloaded,
+                  preview: preview?.id === hit.id ? preview : null, onClose: closePreview }))) : null,
             hasQuery && more ? h('button', {
               className: 'dsh-scs-button', type: 'button', onClick: event => {
                 if (event.detail === 0) nextFocus.current = hits.length
@@ -546,8 +719,11 @@ window.__ModuleLoader__.load({
       older: 'Searching older messages…', noResults: 'No matches found.', oneResult: '1 match',
       resultCount: '{count} matches', firstResults: 'Showing the first {count} matches',
       historyError: 'Could not finish reading session history.', retry: 'Retry', results: 'Search results', more: 'Show more results',
-      jumpToHit: 'Go to this match in chat', jumpLoading: 'Finding this match in chat…', jumpError: 'Could not open this location in chat.',
-      jumpRecord: 'Jumped to the matching message or tool card.',
+      jumpLoading: 'Finding this match in chat…', jumpRecord: 'Jumped to the matching message or tool card.',
+      previewTitle: 'Match preview', closePreview: 'Close preview',
+      unloadedBoundary: 'Older results not loaded in Chat', forceJump: 'Force jump to original', openOriginal: 'Jump to original',
+      forceWarning: 'Loads the intervening history. Long conversations may become very slow.',
+      forceLoading: 'Loading older history and opening the match…', forceError: 'Could not open the match. The preview is still available.',
       filterByRole: 'Filter by role', 'role.all': 'All', 'role.user': 'User', 'role.assistant': 'Assistant', 'role.tool': 'Tool',
       'type.text': 'Message text', 'type.reasoning': 'Reasoning', 'type.toolCall': 'Tool call', 'type.toolResult': 'Tool result',
     }
@@ -558,8 +734,11 @@ window.__ModuleLoader__.load({
       older: '正在搜索更早的记录…', noResults: '没有匹配的内容。', oneResult: '1 处匹配',
       resultCount: '{count} 处匹配', firstResults: '当前显示前 {count} 处匹配',
       historyError: '未能读完会话历史。', retry: '重试', results: '搜索结果', more: '显示更多结果',
-      jumpToHit: '跳到会话中的此处', jumpLoading: '正在定位会话中的命中…', jumpError: '无法打开会话中的对应位置。',
-      jumpRecord: '已定位到对应消息或工具卡片。',
+      jumpLoading: '正在定位会话中的命中…', jumpRecord: '已定位到对应消息或工具卡片。',
+      previewTitle: '命中预览', closePreview: '关闭预览',
+      unloadedBoundary: '以下结果尚未加载到 Chat', forceJump: '强制跳转到原文', openOriginal: '跳转到原文',
+      forceWarning: '会一并加载中间的历史记录，长对话可能明显卡顿。',
+      forceLoading: '正在加载旧历史并定位命中…', forceError: '未能定位到原文，仍可查看此处的预览。',
       filterByRole: '按角色筛选', 'role.all': '全部', 'role.user': '用户', 'role.assistant': '助手', 'role.tool': '工具',
       'type.text': '正文', 'type.reasoning': '思考', 'type.toolCall': '工具调用', 'type.toolResult': '工具结果',
     }
@@ -590,6 +769,7 @@ window.__ModuleLoader__.load({
       .dsh-scs-scroll { flex:1; min-height:0; overflow:auto; padding:0 14px 14px; }
       .dsh-scs-feedback:not(:empty) { margin:14px 0; color:var(--dsw-alias-label-secondary); line-height:1.5; }
       .dsh-scs-results { list-style:none; padding:0; margin:0; }
+      .dsh-scs-history-boundary { margin:7px 6px 0; padding:7px 0 3px; border-top:1px dashed var(--dsw-alias-border-l2); color:var(--dsw-alias-label-secondary); font-size:12px; font-weight:600; }
       .dsh-scs-hit { border-bottom:1px solid var(--dsw-alias-border-l2); }
       .dsh-scs-hit-button { display:block; width:100%; padding:12px 6px; border:0; border-radius:6px; background:transparent; color:inherit; font:inherit; text-align:start; cursor:pointer; }
       .dsh-scs-hit-button:hover { background:var(--dsw-alias-card-fill-hover); }
@@ -599,6 +779,21 @@ window.__ModuleLoader__.load({
       .dsh-scs-meta time { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
       .dsh-scs-snippet { display:block; margin-top:5px; line-height:1.6; overflow-wrap:anywhere; }
       .dsh-scs-hit mark { background:var(--dsw-alias-bg-document-selection); color:inherit; border-radius:2px; font-weight:600; }
+      .dsh-scs-preview { display:grid; gap:8px; margin:0 0 12px; padding:10px; border:1px solid var(--dsw-alias-border-l2); border-radius:8px; background:var(--dsw-alias-card-fill); }
+      .dsh-scs-preview-header { position:sticky; top:0; z-index:1; padding:4px 0; background:var(--dsw-alias-card-fill); }
+      .dsh-scs-preview-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+      .dsh-scs-preview-header .dsh-scs-button { margin:0; }
+      .dsh-scs-preview-force { display:grid; gap:5px; margin-top:8px; color:var(--dsw-alias-label-secondary); font-size:12px; }
+      .dsh-scs-force-action { display:flex; align-items:center; gap:8px; min-width:0; }
+      .dsh-scs-force-action .dsh-scs-button { min-width:0; overflow-wrap:anywhere; }
+      .dsh-scs-force-action .dsh-scs-button[aria-describedby] { max-width:55%; }
+      .dsh-scs-preview .dsh-scs-force-action p { flex:1; min-width:0; margin:0; }
+      .dsh-scs-preview-force button[aria-disabled="true"] { opacity:.65; cursor:wait; }
+      .dsh-scs-force-status:empty { position:absolute; }
+      .dsh-scs-preview-context, .dsh-scs-preview-match { padding:8px; border-radius:6px; }
+      .dsh-scs-preview-context { color:var(--dsw-alias-label-secondary); }
+      .dsh-scs-preview-match { background:var(--dsw-alias-state-business-tertiary); }
+      .dsh-scs-preview p { margin:4px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
       ::highlight(dsh-scs-jump) { background-color:var(--dsw-alias-bg-document-selection); }
       .dsh-scs-button { margin-top:10px; padding:5px 10px; border:1px solid var(--dsw-alias-border-l2); border-radius:7px; color:inherit; background:var(--dsw-alias-card-fill); font:inherit; cursor:pointer; }
       .dsh-scs-button:hover { background:var(--dsw-alias-card-fill-hover); }
